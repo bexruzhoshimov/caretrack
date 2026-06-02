@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>CareTrack Klinikasi — Kirish</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="assets/css/style.css"/>
+</head>
+<body>
+<div class="login-page">
+  <div class="login-box">
+    <div class="login-logo">
+      <div class="login-logo-icon" id="logo-icon"></div>
+      <h1>CareTrack Klinikasi</h1>
+      <p>Tibbiy Yozuvlarni Boshqarish Tizimi</p>
+    </div>
+    <div class="card login-card">
+      <h2>Xush kelibsiz</h2>
+      <p class="sub">CareTrack tizimiga hisob ma'lumotlaringiz bilan kiring.</p>
+
+      <div id="error-box" class="hidden mb-4"></div>
+
+      <form id="login-form">
+        <div class="form-group mb-4">
+          <label class="form-label" for="email">Elektron pochta</label>
+          <input class="form-input" type="email" id="email" placeholder="siz@caretrack.com" autocomplete="email" autofocus required/>
+        </div>
+        <div class="form-group mb-4">
+          <label class="form-label" for="password">Parol</label>
+          <div class="pwd-wrap">
+            <input class="form-input" type="password" id="password" placeholder="••••••••" autocomplete="current-password" required/>
+            <button type="button" class="pwd-toggle" id="pwd-toggle" aria-label="Parolni ko'rsatish"></button>
+          </div>
+        </div>
+        <button class="btn btn-primary w-full" type="submit" id="submit-btn">Kirish</button>
+      </form>
+
+      <div class="demo-accounts mt-4">
+        <p class="demo-title">Demo hisoblar</p>
+        <ul>
+          <li><strong>admin@caretrack.com</strong> / admin123</li>
+          <li><strong>clinician@caretrack.com</strong> / clinic123</li>
+          <li><strong>reception@caretrack.com</strong> / recept123</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/api.js"></script>
+<script>
+  if (getToken()) location.href = 'dashboard.html';
+
+  document.getElementById('logo-icon').innerHTML = ICONS.plus;
+
+  const pwdInput  = document.getElementById('password');
+  const pwdToggle = document.getElementById('pwd-toggle');
+  let showPwd = false;
+  pwdToggle.innerHTML = ICONS.eye;
+  pwdToggle.addEventListener('click', () => {
+    showPwd = !showPwd;
+    pwdInput.type = showPwd ? 'text' : 'password';
+    pwdToggle.innerHTML = showPwd ? ICONS.eyeOff : ICONS.eye;
+  });
+
+  const form   = document.getElementById('login-form');
+  const errBox = document.getElementById('error-box');
+  const btn    = document.getElementById('submit-btn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.add('hidden');
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    if (!email || !password) {
+      errBox.innerHTML = alertEl('Iltimos, elektron pochta va parolni kiriting.');
+      errBox.classList.remove('hidden');
+      return;
+    }
+    setLoading(btn, true, 'Kirish...');
+    try {
+      await login(email, password);
+      location.href = 'dashboard.html';
+    } catch (err) {
+      errBox.innerHTML = alertEl(err.message || 'Kirish amalga oshmadi. Qayta urinib ko\'ring.');
+      errBox.classList.remove('hidden');
+    } finally {
+      setLoading(btn, false, 'Kirish');
+    }
+  });
+</script>
+</body>
+</html>

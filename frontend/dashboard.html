@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Boshqaruv paneli — CareTrack</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="assets/css/style.css"/>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-mount"></div>
+  <main class="main-content">
+    <div id="header-mount"></div>
+    <div class="page-body">
+      <div id="error-box" class="hidden"></div>
+
+      <!-- Statistika kartalari -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-icon primary" id="icon-doctors"></div>
+          <div><p class="stat-label">Shifokorlar</p><p class="stat-value" id="stat-doctors">—</p></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon blue" id="icon-patients"></div>
+          <div><p class="stat-label">Bemorlar</p><p class="stat-value" id="stat-patients">—</p></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon amber" id="icon-illnesses"></div>
+          <div><p class="stat-label">Kasallik yozuvlari</p><p class="stat-value" id="stat-illnesses">—</p></div>
+        </div>
+      </div>
+
+      <!-- Og'irlik darajasi bo'yicha taqsimot -->
+      <div class="card">
+        <div class="card-header">
+          <div><h2>Og'irlik darajasi bo'yicha taqsimot</h2><p>Kasallik yozuvlarining og'irlik darajasi bo'yicha taqsimlanishi</p></div>
+        </div>
+        <div style="padding:16px">
+          <div class="stats-grid-4">
+            <div class="stat-card"><div class="stat-icon green" id="sev-icon-mild"></div><div><p class="stat-label">Yengil</p><p class="stat-value" id="sev-mild">—</p></div></div>
+            <div class="stat-card"><div class="stat-icon amber" id="sev-icon-mod"></div><div><p class="stat-label">O'rta</p><p class="stat-value" id="sev-moderate">—</p></div></div>
+            <div class="stat-card"><div class="stat-icon red" id="sev-icon-sev"></div><div><p class="stat-label">Og'ir</p><p class="stat-value" id="sev-severe">—</p></div></div>
+            <div class="stat-card"><div class="stat-icon purple" id="sev-icon-crit"></div><div><p class="stat-label">Kritik</p><p class="stat-value" id="sev-critical">—</p></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- So'nggi bemorlar + Tezkor amallar -->
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header">
+            <div><h2>So'nggi bemorlar</h2><p>Ro'yxatga olingan oxirgi 5 ta bemor</p></div>
+            <a href="patients.html">Barchasini ko'rish <span id="arrow-right"></span></a>
+          </div>
+          <div class="table-wrap" style="border:none;border-radius:0;box-shadow:none;">
+            <table>
+              <thead><tr><th>Ism</th><th>Jinsi</th><th>Tug'ilgan sana</th><th>Shifokor</th></tr></thead>
+              <tbody id="recent-tbody"><tr class="empty-row"><td colspan="4">Yuklanmoqda...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card quick-actions" id="quick-actions">
+          <h2>Tezkor amallar</h2>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="assets/js/api.js"></script>
+<script>
+requireAuth();
+const user = getUser();
+
+document.getElementById('sidebar-mount').innerHTML = buildSidebar('dashboard');
+document.getElementById('header-mount').innerHTML  = buildHeader('Boshqaruv paneli', 'Klinika faoliyatiga umumiy nazar');
+
+document.getElementById('icon-doctors').innerHTML   = ICONS.stethoscope;
+document.getElementById('icon-patients').innerHTML  = ICONS.users;
+document.getElementById('icon-illnesses').innerHTML = ICONS.activity;
+document.getElementById('sev-icon-mild').innerHTML  = ICONS.activity;
+document.getElementById('sev-icon-mod').innerHTML   = ICONS.activity;
+document.getElementById('sev-icon-sev').innerHTML   = ICONS.activity;
+document.getElementById('sev-icon-crit').innerHTML  = ICONS.activity;
+document.getElementById('arrow-right').innerHTML    = ICONS.arrowRight;
+
+const qa = document.getElementById('quick-actions');
+let qaHTML = '';
+if (['admin','receptionist'].includes(user.role))
+  qaHTML += `<a href="patients.html" class="btn btn-primary">${ICONS.plus} Bemor qo'shish</a>`;
+if (user.role === 'admin')
+  qaHTML += `<a href="doctors.html" class="btn btn-secondary mt-2">${ICONS.plus} Shifokor qo'shish</a>`;
+if (user.role !== 'receptionist')
+  qaHTML += `<a href="illnesses.html" class="btn btn-secondary mt-2">${ICONS.plus} Tashxis yozish</a>`;
+qaHTML += `<p class="tip">Maslahat: Yozuvlarni tezda filtrlash uchun har bir sahifadagi qidiruv satri foydalaning.</p>`;
+qa.innerHTML += qaHTML;
+
+async function loadStats() {
+  try {
+    const data = await api.get('/dashboard/stats');
+    document.getElementById('stat-doctors').textContent   = data.data.totals.doctors;
+    document.getElementById('stat-patients').textContent  = data.data.totals.patients;
+    document.getElementById('stat-illnesses').textContent = data.data.totals.illnesses;
+    document.getElementById('sev-mild').textContent     = data.data.severity.Mild;
+    document.getElementById('sev-moderate').textContent = data.data.severity.Moderate;
+    document.getElementById('sev-severe').textContent   = data.data.severity.Severe;
+    document.getElementById('sev-critical').textContent = data.data.severity.Critical;
+
+    const tbody = document.getElementById('recent-tbody');
+    const pts   = data.data.recentPatients;
+    tbody.innerHTML = pts.length
+      ? pts.map(p => `
+          <tr onclick="location.href='patient-profile.html?id=${p.id}'" style="cursor:pointer">
+            <td class="td-name">${p.first_name} ${p.last_name}</td>
+            <td>${p.gender === 'Male' ? 'Erkak' : p.gender === 'Female' ? 'Ayol' : 'Boshqa'}</td>
+            <td class="td-mono">${p.date_of_birth}</td>
+            <td>${p.doctor_first_name ? `Dr. ${p.doctor_first_name} ${p.doctor_last_name}` : '<span class="td-muted">—</span>'}</td>
+          </tr>`).join('')
+      : '<tr class="empty-row"><td colspan="4">Hozircha bemorlar yo\'q.</td></tr>';
+  } catch (err) {
+    const b = document.getElementById('error-box');
+    b.innerHTML = alertEl(err.message || 'Boshqaruv panelini yuklashda xatolik.');
+    b.classList.remove('hidden');
+  }
+}
+loadStats();
+</script>
+</body>
+</html>

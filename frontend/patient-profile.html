@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Bemor profili — CareTrack</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="assets/css/style.css"/>
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebar-mount"></div>
+  <main class="main-content">
+    <div id="header-mount"></div>
+    <div class="page-body">
+      <div id="error-box" class="hidden"></div>
+      <div id="content" class="hidden">
+        <div class="profile-top">
+          <div class="card profile-info-card" id="patient-card"></div>
+          <div class="card doctor-card" id="doctor-card"></div>
+        </div>
+        <div class="card" style="margin-top:0">
+          <div class="card-header">
+            <div><h2>Kasallik / Tashxis tarixi</h2><p id="ill-count"></p></div>
+            <div id="add-ill-btn"></div>
+          </div>
+          <div class="table-wrap" style="border:none;border-radius:0;box-shadow:none;">
+            <table>
+              <thead><tr><th>ICD kodi</th><th>Tavsif</th><th>Og'irlik darajasi</th><th>Sana</th><th></th></tr></thead>
+              <tbody id="ill-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Kasallik modali -->
+<div id="illness-modal" class="modal-overlay hidden">
+  <div class="modal-box lg">
+    <div class="modal-header">
+      <h2 id="ill-modal-title">Tashxis qo'shish</h2>
+      <button class="modal-close" id="ill-close" onclick="hideModal('illness-modal')"></button>
+    </div>
+    <div class="modal-body">
+      <div id="ill-error" class="hidden mb-3"></div>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">ICD kodi *</label>
+          <input class="form-input" id="f-icd" placeholder="Masalan: I10" style="font-family:'JetBrains Mono',monospace"/>
+          <span class="form-error" id="e-icd"></span>
+          <span class="form-hint">Format: harf + 2 raqam (masalan: J18.9)</span></div>
+        <div class="form-group"><label class="form-label">Og'irlik darajasi *</label>
+          <select class="form-input" id="f-sev">
+            <option value="">Darajani tanlang</option>
+            <option value="Mild">Yengil</option>
+            <option value="Moderate">O'rta</option>
+            <option value="Severe">Og'ir</option>
+            <option value="Critical">Kritik</option>
+          </select><span class="form-error" id="e-sev"></span></div>
+        <div class="form-group span-2"><label class="form-label">Tavsif *</label>
+          <textarea class="form-input" id="f-desc" rows="2"></textarea>
+          <span class="form-error" id="e-desc"></span></div>
+        <div class="form-group"><label class="form-label">Tashxis sanasi *</label>
+          <input class="form-input" type="date" id="f-date"/>
+          <span class="form-error" id="e-date"></span></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="hideModal('illness-modal')">Bekor qilish</button>
+      <button class="btn btn-primary" id="ill-save-btn" onclick="saveIllness()">Tashxis qo'shish</button>
+    </div>
+  </div>
+</div>
+
+<!-- O'chirish modali -->
+<div id="ill-del-modal" class="modal-overlay hidden">
+  <div class="modal-box sm">
+    <div class="modal-header"><h2>Tashxisni o'chirish</h2>
+      <button class="modal-close" id="ill-del-close" onclick="hideModal('ill-del-modal')"></button></div>
+    <div class="modal-body"><p id="ill-del-msg" class="text-sm"></p></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="hideModal('ill-del-modal')">Bekor qilish</button>
+      <button class="btn btn-danger" id="ill-del-btn" onclick="confirmIllDel()">O'chirish</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/api.js"></script>
+<script>
+requireAuth();
+const user      = getUser();
+const canManage = ['admin','clinician'].includes(user.role);
+const isAdmin   = user.role === 'admin';
+const patientId = new URLSearchParams(location.search).get('id');
+if (!patientId) location.href = 'patients.html';
+
+document.getElementById('sidebar-mount').innerHTML = buildSidebar('patients');
+document.getElementById('ill-close').innerHTML     = ICONS.close;
+document.getElementById('ill-del-close').innerHTML = ICONS.close;
+
+const GENDER_UZ = { Male: 'Erkak', Female: 'Ayol', Other: 'Boshqa' };
+const SEV_UZ    = { Mild: 'Yengil', Moderate: "O'rta", Severe: "Og'ir", Critical: 'Kritik' };
+
+let profile = null, editingIllId = null, deletingIllId = null;
+
+async function loadProfile() {
+  try {
+    profile = await api.get(`/patients/${patientId}`).then(r => r.data);
+    render();
+  } catch (err) {
+    const b = document.getElementById('error-box');
+    b.innerHTML = alertEl(err.message || 'Bemor topilmadi.'); b.classList.remove('hidden');
+  }
+}
+
+function infoRow(icon, label, value, mono = false) {
+  return `<div class="info-row">${icon}<div>
+    <p class="info-label">${label}</p>
+    <p class="info-value${mono?' mono':''}">${value}</p>
+  </div></div>`;
+}
+
+function severityBadgeUz(s) {
+  const map = { Mild:'mild', Moderate:'moderate', Severe:'severe', Critical:'critical' };
+  return `<span class="badge badge-${map[s]||'mild'}"><span class="badge-dot"></span>${SEV_UZ[s]||s}</span>`;
+}
+
+function render() {
+  const p = profile;
+  document.getElementById('header-mount').innerHTML = buildHeader(
+    `${p.first_name} ${p.last_name}`, 'To\'liq bemor profili',
+    `<a href="patients.html" class="btn btn-ghost">${ICONS.arrowLeft} Orqaga</a>`
+  );
+
+  document.getElementById('patient-card').innerHTML = `
+    <div class="flex gap-3" style="align-items:flex-start">
+      <div class="profile-avatar">${ICONS.user}</div>
+      <div style="flex:1;min-width:0">
+        <h2 style="font-size:18px;font-weight:600">${p.first_name} ${p.last_name}</h2>
+        <p class="text-muted text-xs">Bemor ID: ${p.id}</p>
+        <div class="profile-info-grid mt-3">
+          ${infoRow(ICONS.calendar,'Tug\'ilgan sana',p.date_of_birth,true)}
+          ${infoRow(ICONS.user,'Jinsi',GENDER_UZ[p.gender]||p.gender)}
+          ${infoRow(ICONS.phone,'Telefon',p.phone||'—')}
+          ${infoRow(ICONS.mail,'Elektron pochta',p.email||'—')}
+          <div style="grid-column:span 2">${infoRow(ICONS.mappin,'Manzil',p.address||'—')}</div>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('doctor-card').innerHTML = p.doctor ? `
+    <div class="doctor-card-top">
+      <div class="doctor-icon">${ICONS.stethoscope}</div>
+      <div>
+        <p class="text-xs text-muted" style="text-transform:uppercase;letter-spacing:.06em">Biriktirilgan shifokor</p>
+        <h3 style="font-weight:600">Dr. ${p.doctor.first_name} ${p.doctor.last_name}</h3>
+      </div>
+    </div>
+    <div style="font-size:14px;display:flex;flex-direction:column;gap:6px;color:var(--ink-muted)">
+      <p><span style="color:var(--ink);font-weight:500">Mutaxassislik:</span> ${p.doctor.specialization}</p>
+      <p><span style="color:var(--ink);font-weight:500">Bo'lim:</span> ${p.doctor.department}</p>
+      ${p.doctor.phone ? `<p><span style="color:var(--ink);font-weight:500">Telefon:</span> ${p.doctor.phone}</p>` : ''}
+    </div>` : `
+    <div class="doctor-card-top">
+      <div class="doctor-icon">${ICONS.stethoscope}</div>
+      <div>
+        <p class="text-xs text-muted" style="text-transform:uppercase;letter-spacing:.06em">Biriktirilgan shifokor</p>
+        <h3 style="font-weight:600;color:var(--ink-muted)">— Biriktirilmagan —</h3>
+      </div>
+    </div>`;
+
+  document.getElementById('ill-count').textContent =
+    `${p.illnesses.length} ta yozuv`;
+  if (canManage)
+    document.getElementById('add-ill-btn').innerHTML =
+      `<button class="btn btn-primary" onclick="openCreateIll()">${ICONS.plus} Tashxis qo'shish</button>`;
+
+  renderIllnesses(p.illnesses);
+  document.getElementById('content').classList.remove('hidden');
+}
+
+function renderIllnesses(list) {
+  const tbody = document.getElementById('ill-tbody');
+  if (!list.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="${canManage?5:4}">Hozircha tashxis yozuvlari yo'q.</td></tr>`; return;
+  }
+  tbody.innerHTML = list.map(i => `
+    <tr>
+      <td class="td-mono">${i.icd_code}</td>
+      <td>${i.description}</td>
+      <td>${severityBadgeUz(i.severity)}</td>
+      <td class="td-mono" style="font-size:12px">${i.diagnosis_date}</td>
+      ${canManage ? `<td><div class="td-actions">
+        <button class="btn-icon" onclick="openEditIll(${i.id})" title="Tahrirlash">${ICONS.edit}</button>
+        ${isAdmin ? `<button class="btn-icon danger" onclick="openDelIll(${i.id})" title="O'chirish">${ICONS.trash}</button>` : ''}
+      </div></td>` : ''}
+    </tr>`).join('');
+}
+
+function clearIllForm() {
+  ['f-icd','f-desc','f-date'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-sev').value = '';
+  ['e-icd','e-sev','e-desc','e-date'].forEach(id => document.getElementById(id).textContent = '');
+  document.getElementById('ill-error').classList.add('hidden');
+}
+function openCreateIll() {
+  editingIllId = null; clearIllForm();
+  document.getElementById('ill-modal-title').textContent = 'Tashxis qo\'shish';
+  document.getElementById('ill-save-btn').textContent    = 'Tashxis qo\'shish';
+  showModal('illness-modal');
+}
+function openEditIll(id) {
+  const i = profile.illnesses.find(x => x.id === id); if (!i) return;
+  editingIllId = id; clearIllForm();
+  document.getElementById('f-icd').value  = i.icd_code;
+  document.getElementById('f-sev').value  = i.severity;
+  document.getElementById('f-desc').value = i.description;
+  document.getElementById('f-date').value = i.diagnosis_date;
+  document.getElementById('ill-modal-title').textContent = 'Tashxisni tahrirlash';
+  document.getElementById('ill-save-btn').textContent    = 'O\'zgarishlarni saqlash';
+  showModal('illness-modal');
+}
+function validateIll() {
+  let ok = true;
+  const icd = document.getElementById('f-icd').value.trim();
+  const ei  = document.getElementById('e-icd');
+  if (!icd) { ei.textContent = 'Kiritilishi shart.'; ok = false; }
+  else if (!isValidIcd(icd)) { ei.textContent = 'ICD kod formati noto\'g\'ri.'; ok = false; }
+  else ei.textContent = '';
+  [['f-sev','e-sev','Og\'irlik darajasi tanlanishi shart.'],
+   ['f-desc','e-desc','Tavsif kiritilishi shart.'],
+   ['f-date','e-date','Sana kiritilishi shart.']].forEach(([fi,ei,msg]) => {
+    const e = document.getElementById(ei);
+    if (!document.getElementById(fi).value) { e.textContent = msg; ok = false; } else e.textContent = '';
+  });
+  return ok;
+}
+async function saveIllness() {
+  if (!validateIll()) return;
+  const btn = document.getElementById('ill-save-btn');
+  const payload = {
+    icd_code: document.getElementById('f-icd').value.trim().toUpperCase(),
+    description: document.getElementById('f-desc').value.trim(),
+    severity: document.getElementById('f-sev').value,
+    diagnosis_date: document.getElementById('f-date').value,
+    patient_id: parseInt(patientId),
+  };
+  setLoading(btn, true, 'Saqlanmoqda...');
+  try {
+    editingIllId ? await api.put(`/illnesses/${editingIllId}`, payload) : await api.post('/illnesses', payload);
+    hideModal('illness-modal'); loadProfile();
+  } catch (err) {
+    const b = document.getElementById('ill-error');
+    b.innerHTML = alertEl(err.details ? err.details.join(' ') : err.message); b.classList.remove('hidden');
+  } finally { setLoading(btn, false, editingIllId ? 'O\'zgarishlarni saqlash' : 'Tashxis qo\'shish'); }
+}
+function openDelIll(id) {
+  const i = profile.illnesses.find(x => x.id === id); if (!i) return;
+  deletingIllId = id;
+  document.getElementById('ill-del-msg').innerHTML =
+    `<span style="font-family:'JetBrains Mono',monospace;font-weight:600">${i.icd_code}</span> tashxisini o'chirishni tasdiqlaysizmi? Bu amalni ortga qaytarib bo'lmaydi.`;
+  showModal('ill-del-modal');
+}
+async function confirmIllDel() {
+  const btn = document.getElementById('ill-del-btn');
+  setLoading(btn, true, 'O\'chirilmoqda...');
+  try { await api.delete(`/illnesses/${deletingIllId}`); hideModal('ill-del-modal'); loadProfile(); }
+  catch (err) {
+    document.getElementById('error-box').innerHTML = alertEl(err.message);
+    document.getElementById('error-box').classList.remove('hidden');
+    hideModal('ill-del-modal');
+  } finally { setLoading(btn, false, 'O\'chirish'); }
+}
+
+loadProfile();
+</script>
+</body>
+</html>
